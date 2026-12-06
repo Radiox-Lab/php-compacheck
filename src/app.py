@@ -108,7 +108,11 @@ class CheckerApp:
         try:
             with tempfile.TemporaryDirectory(prefix='phpcompat_') as td:
                 report = Path(td) / 'report.json'
-                cmd = [str(PHP), str(PHPCS), '--standard=' + str(PHP_STANDARD), '--runtime-set', 'testVersion', target,
+                # Enable legacy short PHP tags (<? ... ?>) for tokenization.
+                # This affects the analyzer process only; the target hosting must
+                # also have short_open_tag enabled, or the source should be modernized.
+                cmd = [str(PHP), '-d', 'short_open_tag=1', str(PHPCS),
+                       '--standard=' + str(PHP_STANDARD), '--runtime-set', 'testVersion', target,
                        '--report=json', f'--report-file={report}', '--extensions=php,inc,phtml',
                        '--ignore=' + ','.join(x.strip() for x in excludes.split(';') if x.strip()), str(folder)]
                 proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True, errors='replace', timeout=1800)
