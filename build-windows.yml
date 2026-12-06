@@ -1,0 +1,45 @@
+name: Build portable Windows app
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+      - name: Install PHP_CodeSniffer and PHPCompatibility
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tools | Out-Null
+          composer require --working-dir=tools squizlabs/php_codesniffer:^3.11 phpcompatibility/php-compatibility:^9.3 --no-interaction
+      - name: Bundle PHP CLI runtime
+        shell: pwsh
+        run: |
+          $phpExe = (Get-Command php).Source
+          $phpDir = Split-Path $phpExe -Parent
+          New-Item -ItemType Directory -Force runtime | Out-Null
+          Copy-Item "$phpDir\*" runtime -Recurse -Force
+      - name: Prepare Python environment
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+      - name: Build portable folder
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name PHPCompatibilityChecker src/app.py
+          New-Item -ItemType Directory -Force dist/PHPCompatibilityChecker/runtime | Out-Null
+          New-Item -ItemType Directory -Force dist/PHPCompatibilityChecker/tools | Out-Null
+          Copy-Item runtime/* dist/PHPCompatibilityChecker/runtime/ -Recurse -Force
+          Copy-Item tools/* dist/PHPCompatibilityChecker/tools/ -Recurse -Force
+          Compress-Archive -Path dist/PHPCompatibilityChecker -DestinationPath PHPCompatibilityChecker-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PHPCompatibilityChecker-Windows-x64
+          path: PHPCompatibilityChecker-Windows-x64.zip
