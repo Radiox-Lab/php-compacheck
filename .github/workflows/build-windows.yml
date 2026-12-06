@@ -19,8 +19,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force tools | Out-Null
-          composer require --working-dir=tools squizlabs/php_codesniffer:^3.11 phpcompatibility/php-compatibility:^9.3 --no-interaction
-      - name: Bundle PHP CLI runtime
+          composer require --working-dir=tools --no-interaction --prefer-dist `
+          squizlabs/php_codesniffer:^4.0.2 `
+          phpcompatibility/php-compatibility:10.0.0-alpha3      - name: Bundle PHP CLI runtime
         shell: pwsh
         run: |
           $phpExe = (Get-Command php).Source
