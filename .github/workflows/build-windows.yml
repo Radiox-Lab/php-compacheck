@@ -1,51 +1,113 @@
 name: Build portable Windows app
+
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Windows x64 portable package
     runs-on: windows-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: shivammathur/setup-php@v2
+
+      - name: Set up PHP and Composer
+        uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           tools: composer:v2
- - name: Install PHPCompatibility
+          coverage: none
+
+      - name: Install PHPCompatibility and PHP_CodeSniffer
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force tools | Out-Null
-          Set-Location tools
+          Push-Location tools
+          try {
+            composer init --no-interaction --name="local/php-compat-checker"
+            if ($LASTEXITCODE -ne 0) { throw 'Composer init failed.' }
 
-          composer init --no-interaction --name="local/php-compacheck"
+            composer config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+            if ($LASTEXITCODE -ne 0) { throw 'Composer plugin configuration failed.' }
 
-          composer config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+            composer require --no-interaction --prefer-dist "phpcompatibility/php-compatibility:10.0.0-alpha3@alpha"
+            if ($LASTEXITCODE -ne 0) { throw 'Composer dependency installation failed.' }
+          }
+          finally {
+            Pop-Location
+          }
 
-          composer require --no-interaction --prefer-dist phpcompatibility/php-compatibility:10.0.0-alpha3
+      - name: Verify analysis tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path 'tools/vendor/squizlabs/php_codesniffer/bin/phpcs')) {
+            throw 'PHP_CodeSniffer executable was not installed.'
+          }
+          if (-not (Test-Path 'tools/vendor/phpcompatibility/php-compatibility/PHPCompatibility/ruleset.xml')) {
+            throw 'PHPCompatibility ruleset was not installed at the expected location.'
+          }
+          php tools/vendor/squizlabs/php_codesniffer/bin/phpcs --version
+
       - name: Bundle PHP CLI runtime
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $phpExe = (Get-Command php).Source
           $phpDir = Split-Path $phpExe -Parent
           New-Item -ItemType Directory -Force runtime | Out-Null
           Copy-Item "$phpDir\*" runtime -Recurse -Force
-      - name: Prepare Python environment
-        run: |
-          python -m pip install --upgrade pip pyinstaller
-      - name: Build portable folder
+          if (-not (Test-Path 'runtime/php.exe')) {
+            throw 'PHP runtime was not copied correctly.'
+          }
+
+      - name: Install PyInstaller
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip pyinstaller
+          if ($LASTEXITCODE -ne 0) { throw 'Installing PyInstaller failed.' }
+
+      - name: Build portable application folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           pyinstaller --noconfirm --clean --windowed --name PHPCompatibilityChecker src/app.py
-          New-Item -ItemType Directory -Force dist/PHPCompatibilityChecker/runtime | Out-Null
-          New-Item -ItemType Directory -Force dist/PHPCompatibilityChecker/tools | Out-Null
-          Copy-Item runtime/* dist/PHPCompatibilityChecker/runtime/ -Recurse -Force
-          Copy-Item tools/* dist/PHPCompatibilityChecker/tools/ -Recurse -Force
-          Compress-Archive -Path dist/PHPCompatibilityChecker -DestinationPath PHPCompatibilityChecker-Windows-x64.zip -Force
-      - uses: actions/upload-artifact@v4
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
+
+          New-Item -ItemType Directory -Force 'dist/PHPCompatibilityChecker/runtime' | Out-Null
+          New-Item -ItemType Directory -Force 'dist/PHPCompatibilityChecker/tools' | Out-Null
+          Copy-Item 'runtime/*' 'dist/PHPCompatibilityChecker/runtime/' -Recurse -Force
+          Copy-Item 'tools/*' 'dist/PHPCompatibilityChecker/tools/' -Recurse -Force
+
+          if (-not (Test-Path 'dist/PHPCompatibilityChecker/PHPCompatibilityChecker.exe')) {
+            throw 'The application EXE was not created.'
+          }
+          if (-not (Test-Path 'dist/PHPCompatibilityChecker/tools/vendor/squizlabs/php_codesniffer/bin/phpcs')) {
+            throw 'PHP_CodeSniffer is missing from the portable package.'
+          }
+          if (-not (Test-Path 'dist/PHPCompatibilityChecker/runtime/php.exe')) {
+            throw 'PHP runtime is missing from the portable package.'
+          }
+
+          Compress-Archive -Path 'dist/PHPCompatibilityChecker' -DestinationPath 'PHPCompatibilityChecker-Windows-x64.zip' -Force
+
+      - name: Upload portable Windows package
+        uses: actions/upload-artifact@v4
         with:
           name: PHPCompatibilityChecker-Windows-x64
           path: PHPCompatibilityChecker-Windows-x64.zip
+          if-no-files-found: error
