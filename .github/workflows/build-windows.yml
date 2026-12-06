@@ -15,13 +15,17 @@ jobs:
         with:
           php-version: '8.3'
           tools: composer:v2
-      - name: Install PHP_CodeSniffer and PHPCompatibility
+ - name: Install PHPCompatibility
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force tools | Out-Null
-          composer require --working-dir=tools --no-interaction --prefer-dist `
-          squizlabs/php_codesniffer:^4.0.2 `
-          phpcompatibility/php-compatibility:10.0.0-alpha3      - name: Bundle PHP CLI runtime
+          Set-Location tools
+
+          composer init --no-interaction --name="local/php-compacheck"
+
+          composer config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+
+          composer require --no-interaction --prefer-dist phpcompatibility/php-compatibility:10.0.0-alpha3
       - name: Bundle PHP CLI runtime
         shell: pwsh
         run: |
